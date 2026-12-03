@@ -1,0 +1,12 @@
+file,status,input_rows,output_rows,plausibility_warnings
+air_pollutant_emissions.csv,cleaned,5012,4852,0
+final_energy_consumption_by_sector.csv,cleaned,2410,2350,0
+gdp_per_capita_pps.csv,cleaned,852,727,0
+healthy_life_years.csv,cleaned,3756,3552,0
+heating_and_cooling_degree_days.csv,cleaned,1302,1260,0
+household_electricity_prices.csv,cleaned,1212,1140,0
+inability_to_keep_home_warm.csv,cleaned,803,698,0
+life_satisfaction.csv,cleaned,502,472,0
+renewable_energy_share.csv,cleaned,1411,1372,16
+risk_of_poverty_or_social_exclusion.csv,cleaned,886,758,0
+solar_thermal_collectors_surface.csv,cleaned,820,780,0

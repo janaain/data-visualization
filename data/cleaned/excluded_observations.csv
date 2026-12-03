@@ -1,0 +1,9 @@
+source_file,dataflow,last_updated,frequency,statinfo,unit,isced11,life_sat,sex,age,country,period,value,observation_flag,confidentiality_status,exclusion_reason
+life_satisfaction.csv,ESTAT:ILC_PW01(1.0),20/10/26 23:00:00,Annual,Average,Rating (0-10),All ISCED 2011 levels,Life as a whole,Females,16 years or over,Germany,2021,,u,,missing or nonnumeric value
+life_satisfaction.csv,ESTAT:ILC_PW01(1.0),20/10/26 23:00:00,Annual,Average,Rating (0-10),All ISCED 2011 levels,Life as a whole,Females,16 years or over,European Union - 27 countries (from 2020),2021,,u,,missing or nonnumeric value
+life_satisfaction.csv,ESTAT:ILC_PW01(1.0),20/10/26 23:00:00,Annual,Average,Rating (0-10),All ISCED 2011 levels,Life as a whole,Females,16 years or over,North Macedonia,2013,,u,,missing or nonnumeric value
+life_satisfaction.csv,ESTAT:ILC_PW01(1.0),20/10/26 23:00:00,Annual,Average,Rating (0-10),All ISCED 2011 levels,Life as a whole,Females,16 years or over,Portugal,2021,,u,,missing or nonnumeric value
+life_satisfaction.csv,ESTAT:ILC_PW01(1.0),20/10/26 23:00:00,Annual,Average,Rating (0-10),All ISCED 2011 levels,Life as a whole,Males,16 years or over,Germany,2021,,u,,missing or nonnumeric value
+life_satisfaction.csv,ESTAT:ILC_PW01(1.0),20/10/26 23:00:00,Annual,Average,Rating (0-10),All ISCED 2011 levels,Life as a whole,Males,16 years or over,European Union - 27 countries (from 2020),2021,,u,,missing or nonnumeric value
+life_satisfaction.csv,ESTAT:ILC_PW01(1.0),20/10/26 23:00:00,Annual,Average,Rating (0-10),All ISCED 2011 levels,Life as a whole,Males,16 years or over,North Macedonia,2013,,u,,missing or nonnumeric value
+life_satisfaction.csv,ESTAT:ILC_PW01(1.0),20/10/26 23:00:00,Annual,Average,Rating (0-10),All ISCED 2011 levels,Life as a whole,Males,16 years or over,Portugal,2021,,u,,missing or nonnumeric value
