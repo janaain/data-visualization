@@ -1,3 +1,17 @@
+"""Prepare and standardize the country features used for dashboard clustering.
+
+From the Project directory, use the existing cleaned-data loader:
+
+    from dashboard.data import load_data
+    from group.preprocessing import prepare_features
+
+    data = load_data()
+    features, scaled, imputed = prepare_features(
+        data.annual, data.reference_year, data.gdp_baseline
+    )
+
+Pass impute=True to match the dashboard's missing-value treatment.
+"""
 
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
@@ -29,13 +43,14 @@ def build_features(annual: pd.DataFrame, reference_year: int, baseline_year: int
 def impute_missing_values(
     features: pd.DataFrame, annual: pd.DataFrame, reference_year: int
     ) -> pd.DataFrame:
-    """Fill missing social indicators with each country's latest earlier value."""
+    """Fill missing social indicators from the closest observed year."""
 
     columns = list(IMPUTABLE_FEATURES)
-    history = annual.loc[annual.year.lt(reference_year)].sort_values("year")
-    latest = history.groupby("country")[columns].last()
+    history = annual.loc[annual.year.ne(reference_year), ["country", "year", *columns]].copy()
+    history["distance"] = (history.year - reference_year).abs()
+    nearest = history.sort_values(["distance", "year"]).groupby("country")[columns].first()
     result = features.copy()
-    result[columns] = result[columns].fillna(latest)
+    result[columns] = result[columns].fillna(nearest)
 
     return result
 
