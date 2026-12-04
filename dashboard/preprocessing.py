@@ -1,0 +1,80 @@
+"""Prepare and standardize the country features used for dashboard clustering.
+
+From the Project directory, use the existing cleaned-data loader:
+
+    from dashboard.data import load_data
+    from group.preprocessing import prepare_features
+
+    data = load_data()
+    features, scaled, imputed = prepare_features(
+        data.annual, data.reference_year, data.gdp_baseline
+    )
+
+Pass impute=True to match the dashboard's missing-value treatment.
+"""
+
+import pandas as pd
+from sklearn.preprocessing import StandardScaler
+
+IMPUTABLE_FEATURES = ("poverty", "health", "satisfaction", "warmth")
+FEATURE_COLUMNS = ("gdp", "renewable", "speed", *IMPUTABLE_FEATURES)
+
+
+def build_features(annual: pd.DataFrame, reference_year: int, baseline_year: int) -> pd.DataFrame:
+    """Select reference-year indicators and calculate renewable change in pp/year."""
+    if baseline_year >= reference_year:
+        raise ValueError("The baseline year must precede the reference year.")
+
+    panel = annual.set_index(["country", "year"], verify_integrity=True)
+
+    reference = panel.xs(reference_year, level="year")[
+        ["gdp", "renewable", *IMPUTABLE_FEATURES]
+    ].copy()
+
+    baseline_renewable = panel.xs(baseline_year, level="year")["renewable"]
+
+    reference["speed"] = (
+        reference["renewable"] - baseline_renewable.reindex(reference.index)
+    ) / (reference_year - baseline_year)
+
+    return reference.loc[:, list(FEATURE_COLUMNS)].sort_index()
+
+
+def impute_missing_values(features: pd.DataFrame) -> pd.DataFrame:
+    """Fill missing quality-of-life and warmth values with reference-year means.
+
+    Columns with no observations retain their missing values.
+    """
+    result = features.copy()
+    columns = list(IMPUTABLE_FEATURES)
+    observed = result[columns]
+    result[columns] = observed.fillna(observed.mean())
+
+    return result
+
+
+def scale_features(features: pd.DataFrame) -> pd.DataFrame:
+    """Fit z-score scaling to complete rows and preserve their labels."""
+
+    if features.empty:
+        return features.astype(float)
+    
+    scaled = StandardScaler().fit_transform(features)
+
+    return pd.DataFrame(scaled, index=features.index, columns=features.columns)
+
+
+def prepare_features(
+    annual: pd.DataFrame, reference_year: int, baseline_year: int, *, impute: bool = False
+    ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Return complete features, scaled features, and a boolean imputation mask.
+
+    Rows with any remaining missing feature are excluded from all three outputs.
+    """
+
+    original = build_features(annual, reference_year, baseline_year)
+    features = impute_missing_values(original) if impute else original
+    complete = features.dropna()
+    imputed = original.loc[complete.index].isna() & complete.notna()
+    
+    return complete, scale_features(complete), imputed
