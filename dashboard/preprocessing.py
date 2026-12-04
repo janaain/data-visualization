@@ -1,17 +1,3 @@
-"""Prepare and standardize the country features used for dashboard clustering.
-
-From the Project directory, use the existing cleaned-data loader:
-
-    from dashboard.data import load_data
-    from group.preprocessing import prepare_features
-
-    data = load_data()
-    features, scaled, imputed = prepare_features(
-        data.annual, data.reference_year, data.gdp_baseline
-    )
-
-Pass impute=True to match the dashboard's missing-value treatment.
-"""
 
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
@@ -40,15 +26,16 @@ def build_features(annual: pd.DataFrame, reference_year: int, baseline_year: int
     return reference.loc[:, list(FEATURE_COLUMNS)].sort_index()
 
 
-def impute_missing_values(features: pd.DataFrame) -> pd.DataFrame:
-    """Fill missing quality-of-life and warmth values with reference-year means.
+def impute_missing_values(
+    features: pd.DataFrame, annual: pd.DataFrame, reference_year: int
+    ) -> pd.DataFrame:
+    """Fill missing social indicators with each country's latest earlier value."""
 
-    Columns with no observations retain their missing values.
-    """
-    result = features.copy()
     columns = list(IMPUTABLE_FEATURES)
-    observed = result[columns]
-    result[columns] = observed.fillna(observed.mean())
+    history = annual.loc[annual.year.lt(reference_year)].sort_values("year")
+    latest = history.groupby("country")[columns].last()
+    result = features.copy()
+    result[columns] = result[columns].fillna(latest)
 
     return result
 
@@ -65,7 +52,7 @@ def scale_features(features: pd.DataFrame) -> pd.DataFrame:
 
 
 def prepare_features(
-    annual: pd.DataFrame, reference_year: int, baseline_year: int, *, impute: bool = False
+    annual: pd.DataFrame, reference_year: int, baseline_year: int, *, impute: bool = True
     ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Return complete features, scaled features, and a boolean imputation mask.
 
@@ -73,8 +60,8 @@ def prepare_features(
     """
 
     original = build_features(annual, reference_year, baseline_year)
-    features = impute_missing_values(original) if impute else original
+    features = impute_missing_values(original, annual, reference_year) if impute else original
     complete = features.dropna()
     imputed = original.loc[complete.index].isna() & complete.notna()
-    
+
     return complete, scale_features(complete), imputed
