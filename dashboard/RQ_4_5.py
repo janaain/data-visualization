@@ -2,7 +2,7 @@ import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
-from data_utils import (
+from rq5_data_utils import (
     COMBINED,
     GDP_COLORS,
     GDP_GROUPS,
