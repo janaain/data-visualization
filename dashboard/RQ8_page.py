@@ -1,15 +1,9 @@
-from pathlib import Path
-
-import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
-from sklearn.cluster import KMeans
-from sklearn.decomposition import PCA
 
-from preprocessing import prepare_features
+from data_utils import InsufficientClusterData, build_rq8_clusters, load_rq8_annual
 
-DATA_DIR = Path(__file__).resolve().parents[1] / "data" / "cleaned"
 BASELINE_YEAR = 2016
 DEFAULT_YEAR = 2024
 SOCIAL_FEATURES = ("poverty", "satisfaction", "warmth")
@@ -35,32 +29,14 @@ ISO_CODES = {
 }
 
 
-def read_indicator(filename: str, feature: str, filters: dict[str, str] | None = None) -> pd.Series:
-    data = pd.read_csv(DATA_DIR / f"{filename}.csv")
-    for column, value in (filters or {}).items():
-        data = data.loc[data[column].eq(value)]
-
-    # For sex-disaggregated indicators, use the unweighted mean of the reported values.
-    return data.groupby(["country", "year"])["value"].mean().rename(feature)
-
-
-@st.cache_data
-def load_annual() -> pd.DataFrame:
-    indicators = [
-        read_indicator("gdp_per_capita_pps", "gdp"),
-        read_indicator("renewable_energy_share", "renewable", {"nrg_bal": "Renewable energy - overall"}),
-        read_indicator("risk_of_poverty_or_social_exclusion", "poverty"),
-        read_indicator("life_satisfaction", "satisfaction"),
-        read_indicator("inability_to_keep_home_warm", "warmth"),
-    ]
-    return pd.concat(indicators, axis=1).reset_index()
+cached_annual = st.cache_data(load_rq8_annual)
 
 
 def main() -> None:
     st.set_page_config(page_title="European country clusters", layout="wide")
     st.title("Can European countries be grouped by wealth, energy transition and quality of life?")
 
-    annual = load_annual()
+    annual = cached_annual()
     available_years = annual.loc[
         annual["year"].gt(BASELINE_YEAR) & annual[["gdp", "renewable"]].notna().all(axis=1),
         "year",
@@ -71,25 +47,14 @@ def main() -> None:
         return
 
     year = st.selectbox("Reference year", years, index=years.index(DEFAULT_YEAR) if DEFAULT_YEAR in years else 0)
-    features, scaled, imputed = prepare_features(
-        annual, year, BASELINE_YEAR, social_features=SOCIAL_FEATURES
-    )
-    if len(scaled.drop_duplicates()) < len(CLUSTER_COLORS):
-        st.info("This year has too few distinct country profiles for three clusters.")
+    try:
+        plot_data, profiles, raw_means, variance = build_rq8_clusters(
+            annual, year, BASELINE_YEAR, SOCIAL_FEATURES, len(CLUSTER_COLORS)
+        )
+    except InsufficientClusterData as error:
+        st.info(str(error))
         return
-
-    pca = PCA(n_components=2)
-    scores = pca.fit_transform(scaled)
-    plot_data = pd.DataFrame(scores, index=features.index, columns=["PC1", "PC2"]).reset_index()
-    if len(plot_data[["PC1", "PC2"]].round(10).drop_duplicates()) < len(CLUSTER_COLORS):
-        st.info("The two principal components contain too few distinct points for three clusters.")
-        return
-
-    model = KMeans(n_clusters=len(CLUSTER_COLORS), n_init=10, random_state=42)
-    assignments = model.fit_predict(scores)
-    plot_data["cluster"] = [f"Cluster {label + 1}" for label in assignments]
     plot_data["iso3"] = plot_data["country"].map(ISO_CODES)
-    plot_data["Imputed indicators"] = imputed.sum(axis=1).to_numpy()
 
     shared = {
         "color": "cluster",
@@ -116,7 +81,6 @@ def main() -> None:
         st.caption("Countries without a map code appear in the scatter plot and profiles: " + ", ".join(missing))
 
     st.subheader("Countries in PCA space")
-    variance = pca.explained_variance_ratio_
     scatter = px.scatter(
         plot_data,
         x="PC1",
@@ -134,10 +98,8 @@ def main() -> None:
 
     st.subheader("Cluster profiles by z-score")
     st.caption("Red = above average, blue = below average for countries included in the selected year.")
-    clusters = plot_data.set_index("country")["cluster"]
-    profiles = scaled.groupby(clusters).mean().T.rename(index=FEATURE_LABELS)
-    raw_means = features.groupby(clusters).mean().T
-    counts = clusters.value_counts()
+    profiles = profiles.rename(index=FEATURE_LABELS)
+    counts = plot_data["cluster"].value_counts()
     cluster_labels = [f"{cluster}<br>({counts[cluster]} countries)" for cluster in profiles.columns]
     color_limit = max(1.0, float(profiles.abs().max().max()))
     heatmap = go.Figure(go.Heatmap(
@@ -170,8 +132,9 @@ def main() -> None:
     )
     heatmap.update_layout(height=440, margin=dict(l=0, r=0, t=8, b=0))
     st.plotly_chart(heatmap)
+    imputed_count = int(plot_data["Imputed indicators"].sum())
     st.caption(
-        f"{len(features)} countries included. {int(imputed.sum().sum())} social indicator values "
+        f"{len(plot_data)} countries included. {imputed_count} social indicator values "
         f"were filled from the nearest observed year for the same country. "
         f"Renewable growth is measured from {BASELINE_YEAR}. Cluster labels are specific to the selected year."
     )
