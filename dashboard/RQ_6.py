@@ -20,7 +20,7 @@ from data_utils import (
     build_rq6_dataset,
 )
 
-st.set_page_config(page_title="RQ6 – Electricity prices", layout="wide")
+st.set_page_config(page_title="RQ6 - Electricity prices", layout="wide")
 
 START_YEAR = 2021
 END_YEAR = 2025
