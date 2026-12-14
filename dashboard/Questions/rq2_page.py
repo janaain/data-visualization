@@ -14,7 +14,10 @@ if not __package__:
 import streamlit as st
 from dashboard.config.country_highlight import COUNTRY_COLOR, country_chart, selected_country
 import plotly.graph_objects as go
-from dashboard.Questions.rq2 import START_YEAR, END_YEAR, load_rq2_data, change_per_country, gap_chart, speed_scatter
+from dashboard.Questions.rq2 import (
+    START_YEAR, END_YEAR, GROUPS, load_rq2_data, change_per_country,
+    gap_chart, group_averages, speed_scatter,
+)
 
 
 def show_rq2(*, side_by_side=False, year_range=None, countries=None, log_x=False):
@@ -53,6 +56,30 @@ def show_rq2(*, side_by_side=False, year_range=None, countries=None, log_x=False
             ))
     country_chart(gap_panel, gap_figure, "rq2-gap")
     country_chart(change_panel, change_figure, "rq2-change")
+
+    averages = group_averages(df).reindex([start, end])
+    gap = averages["gap"].dropna()
+    gap_card, *group_cards = st.columns([1.5, 1, 1, 1])
+    gap_card.metric(
+        f"High–low GDP gap · {start}–{end}",
+        f"{gap.iloc[0]:.1f} → {gap.iloc[1]:.1f} pp" if len(gap) == 2 else "Unavailable",
+        help="Difference in average renewable energy share between the higher- and lower-GDP groups.",
+        border=True,
+    )
+    gains = t.groupby("wealth_group")["change_pp"].mean()
+    for card, group in zip(group_cards, reversed(GROUPS)):
+        card.metric(
+            group, f"{gains[group]:+.1f} pp" if group in gains else "Unavailable",
+            help=f"Average change in renewable share from {start} to {end} for countries with both observations.",
+            border=True,
+        )
+
+    if country in t.index:
+        group = t.loc[country, "wealth_group"]
+        st.caption(
+            f"{country} changed by {t.loc[country, 'change_pp']:+.1f} pp. "
+            f"The {group.lower()} group averaged {gains[group]:+.1f} pp among countries with data in both years."
+        )
 
 
 if __name__ == "__main__":

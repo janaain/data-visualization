@@ -131,16 +131,18 @@ def speed_scatter(df: pd.DataFrame, start: int, end: int, *, log_x: bool = False
                                  hovertemplate="<b>%{text}</b><br>GDP: %{x:,.0f} PPS"
                                                "<br>Change: %{y:+.1f} pp<extra></extra>"))
 
-    # Trend line + correlation (r > 0 means richer countries moved faster)
-    if t["gdp_start"].nunique() >= 2:
+    title = {"text": "GDP per capita vs. change in renewable energy share"}
+    if t[["gdp_start", "change_pp"]].nunique().gt(1).all():
         r = t["gdp_start"].corr(t["change_pp"])
+        title["subtitle"] = {"text": f"{start}–{end} · Pearson’s r = {r:.2f} ({len(t)} countries)"}
+    if t["gdp_start"].nunique() >= 2:
         slope, intercept = np.polyfit(t["gdp_start"], t["change_pp"], 1)
         xs = np.linspace(t["gdp_start"].min(), t["gdp_start"].max(), 50)
         fig.add_trace(go.Scatter(x=xs, y=slope * xs + intercept, mode="lines", hoverinfo="skip",
-                                 line=dict(color=MUTED, dash="dash"), name=f"Trend (r = {r:.2f})"))
+                                 line=dict(color=MUTED, dash="dash"), name="Trend"))
 
     fig.update_layout(
-        title="GDP per capita vs. change in renewable energy share",       # ✏️ EDIT: title
+        title=title,
         xaxis_title=f"GDP per capita in {start} (PPS)" + (" — log scale" if log_x else ""),
         yaxis_title="Change in renewable share (pp)",
         template="plotly_white", height=450, legend=dict(orientation="h", y=-0.2))

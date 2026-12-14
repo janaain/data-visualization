@@ -62,7 +62,7 @@ def sidebar_filters():
 def show_wealth():
     """Render RQ1–RQ3 and share one GDP log-scale control between the two GDP scatters."""
     log_x = st.sidebar.checkbox("Log scale for GDP", key="wealth_gdp_log")
-    show_rq1(log_x=log_x, **snapshot_filters)
+    show_rq1(log_x=log_x, comparison_range=shared_filters["year_range"], **snapshot_filters)
     show_rq2(side_by_side=True, log_x=log_x, **shared_filters)
     show_rq3(**snapshot_filters)
 

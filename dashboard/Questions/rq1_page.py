@@ -18,7 +18,7 @@ from dashboard.config.country_highlight import country_chart
 from dashboard.Questions.rq1 import load_rq1_data, rq1_scatter
 
 
-def show_rq1(*, year_range=None, countries=None, log_x=None):
+def show_rq1(*, year_range=None, countries=None, log_x=None, comparison_range=None):
     """Render the GDP versus renewable share snapshot.
 
     Combined mode uses the latest eligible year in the supplied interval.
@@ -40,6 +40,23 @@ def show_rq1(*, year_range=None, countries=None, log_x=None):
         return
 
     country_chart(st, rq1_scatter(df, year, log_x), "rq1")
+
+    start, end = comparison_range or (years[0], years[-1])
+    history = df[df["year"].between(start, end)]
+    correlations = {}
+    for period, group in history.groupby("year"):
+        paired = group[["gdp_pps", "renewable_share"]].dropna()
+        if paired.nunique().gt(1).all():
+            correlations[period] = paired["gdp_pps"].corr(paired["renewable_share"])
+    snapshot, history_card = st.columns(2)
+    sample_size = len(df.loc[df["year"].eq(year), ["gdp_pps", "renewable_share"]].dropna())
+    snapshot.metric(f"GDP vs. renewable share · {year}", f"{correlations[year]:.2f}" if year in correlations else "Unavailable",
+                    help=f"Pearson’s r across {sample_size} countries.", border=True)
+    history_card.metric(
+        f"Annual correlation range · {start}–{end}",
+        f"{min(correlations.values()):.2f} to {max(correlations.values()):.2f}" if correlations else "Unavailable",
+        help="Lowest and highest annual Pearson correlations for the selected countries.", border=True,
+    )
 
 
 if __name__ == "__main__":

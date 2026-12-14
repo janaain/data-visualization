@@ -104,6 +104,13 @@ def sector_bars(df: pd.DataFrame, year: int, country: str | None = None) -> go.F
     return fig
 
 
+def wind_solar_correlation(df: pd.DataFrame) -> tuple[float | None, int]:
+    """Compare GDP with the combined wind and solar share across countries."""
+    paired = df[["gdp_pps"]].assign(wind_solar=df["Wind"] + df["Solar"]).dropna()
+    correlation = paired["gdp_pps"].corr(paired["wind_solar"]) if paired.nunique().gt(1).all() else None
+    return correlation, len(paired)
+
+
 def source_mix(df: pd.DataFrame, year: int, by: str = "group", country: str | None = None) -> go.Figure:
     """Draw stacked renewable capacity shares by wealth group or country.
 
@@ -127,8 +134,15 @@ def source_mix(df: pd.DataFrame, year: int, by: str = "group", country: str | No
         fig.add_trace(go.Bar(y=data.index, x=data[source], ids=ids, name=source, orientation="h",
                              marker=dict(color=colour, line=dict(color=PAPER, width=1)),  # thin white gaps
                              hovertemplate="%{y}<br>" + source + ": %{x:.1f}%<extra></extra>"))
+    title = {"text": "Installed renewable power capacity by technology"}
+    r, n = wind_solar_correlation(df)
+    if r is not None:
+        title["subtitle"] = {
+            "text": f"{year} · GDP vs. wind + solar share · Pearson’s r = {r:.2f} ({n} countries)"
+        }
     fig.update_layout(
-        title="Installed renewable power capacity by technology",  # ✏️ EDIT: title
+        title=title,
+        margin=dict(t=115 if "subtitle" in title else 100),
         xaxis_title="Share of renewable capacity (%)", xaxis_range=[0, 100],
         barmode="stack", template="plotly_white", height=height,
         legend=dict(orientation="h", y=1.02, yanchor="bottom", traceorder="normal"))

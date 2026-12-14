@@ -16,6 +16,7 @@ if not __package__:
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
@@ -67,7 +68,6 @@ def build_figure(df, start, end, show_countries, highlight=None):
     counts = df.groupby("period")["country"].nunique()
     labels = {p: f"{p // 2} H{p % 2 + 1}" for p in periods}
     ticktext = [f"{labels[p]}<br>(n={counts.get(p, 0)})" for p in periods]
-    title = {"text": "Household electricity prices by renewable adoption"}
 
     # Compute the group means and renewable-share marker sizes independently.
     if not show_countries:
@@ -81,18 +81,6 @@ def build_figure(df, start, end, show_countries, highlight=None):
             .agg(price=("price", "mean"), n=("country", "nunique"))
             .join(annual_share, on=["group", "year"])
         )
-        paired_prices = (
-            agg.pivot(index="period", columns="group", values="price")
-            .reindex(columns=list(RENEWABLE_GROUPS))
-            .dropna()
-        )
-        if len(paired_prices) >= 2 and paired_prices.nunique().gt(1).all():
-            first, second = RENEWABLE_GROUPS
-            correlation = paired_prices[first].corr(paired_prices[second])
-            title["subtitle"] = {
-                "text": f"Group price correlation: Pearson’s r = {correlation:.3f} "
-                        f"({len(paired_prices)} paired semesters)"
-            }
         for g in RENEWABLE_GROUPS:
             d = agg[agg["group"] == g]
             if d.empty:
@@ -134,10 +122,10 @@ def build_figure(df, start, end, show_countries, highlight=None):
         ))
 
     fig.update_layout(
-        title=title,
+        title="Household electricity prices by renewable adoption",
         template="plotly_white",
         height=620,
-        margin=dict(l=10, r=10, t=75 if "subtitle" in title else 55, b=10),
+        margin=dict(l=10, r=10, t=55, b=10),
         xaxis=dict(
             title="Semester", tickmode="array", tickvals=periods, ticktext=ticktext,
             range=[periods[0] - 0.4, periods[-1] + 0.4],
@@ -162,8 +150,48 @@ def price_change(df, y0, y1):
     out = wide.groupby("group").agg(start=(y0, "mean"), end=(y1, "mean"),
                                     n=("country", "nunique"))
     out["abs"] = out["end"] - out["start"]
-    out["pct"] = out["abs"] / out["start"] * 100
+    out["pct"] = out["abs"] / out["start"].where(out["start"].ne(0)) * 100
     return y0, y1, out
+
+
+def show_price_summary(df, start, end, groups):
+    """Summarize matched endpoint changes and correlation of the plotted means."""
+    st.subheader(f"Electricity price summary, {start}–{end}" if start != end
+                 else f"Electricity price summary, {start}")
+    columns = st.columns(len(groups) + 1)
+    change = price_change(df, start, end)
+    changes = change[2] if change is not None else pd.DataFrame()
+    for column, group in zip(columns, groups):
+        if group in changes.index and pd.notna(changes.loc[group, "pct"]):
+            row = changes.loc[group]
+            column.metric(group, f"{row['pct']:+.1f}%", help=f"{int(row['n'])} matched countries")
+        else:
+            column.metric(group, "Unavailable")
+
+    paired_prices = (
+        df.pivot_table(index=["year", "semester"], columns="group", values="price", aggfunc="mean")
+        .reindex(columns=list(RENEWABLE_GROUPS))
+        .dropna()
+    )
+    if len(paired_prices) >= 2 and paired_prices.nunique().gt(1).all():
+        high, low = RENEWABLE_GROUPS
+        correlation = paired_prices[high].corr(paired_prices[low])
+        columns[-1].metric(
+            "Pearson’s r", f"{correlation:.3f}",
+            help=f"Correlation between group average prices across {len(paired_prices)} shared semesters.",
+        )
+    else:
+        columns[-1].metric(
+            "Pearson’s r", "Unavailable",
+            help="Requires at least two shared semesters and varying prices in both groups.",
+        )
+
+    if change is not None:
+        st.caption("Price changes use matching semesters within each country in the first and last selected years.")
+    elif start == end:
+        st.caption("Select two different years to compare price changes.")
+    else:
+        st.caption("No matching country and semester observations in the first and last selected years.")
 
 
 # ----------------------------------------------------------------------------
@@ -222,6 +250,8 @@ def show_page(*, year_range=None, countries=None):
 
     fig = build_figure(df, start, end, show_countries, highlight=selected_country())
     country_chart(st, fig, "rq6")
+    if not show_countries:
+        show_price_summary(df, start, end, [group for group in RENEWABLE_GROUPS if group in groups_shown])
 
 if __name__ == "__main__":
     st.set_page_config(page_title="RQ6 - Electricity prices", layout="wide")

@@ -170,18 +170,13 @@ def show_page(*, year_range=None, countries=None):
                 marker=dict(size=10, color=MUTED, symbol=symbol_of[y]),
             ))
 
-    title = {"text": "Renewable share and quality of life"}
     paired = filtered.loc[filtered["gdp_group"].isin(GDP_GROUPS), [x_choice, "renewable_share"]].dropna()
-    if len(paired) >= 2 and paired.nunique().gt(1).all():
-        correlation = paired[x_choice].corr(paired["renewable_share"])
-        unit = "country-year pairs" if multi_year else "countries"
-        title["subtitle"] = {"text": f"Overall Pearson’s r = {correlation:.3f} ({len(paired)} {unit})"}
 
     # Layout is applied once, after all traces (works for one year or many)
     fig.update_layout(
-        title=title,
+        title="Renewable share and quality of life",
         height=480,
-        margin=dict(l=10, r=160, t=75 if "subtitle" in title else 55, b=10),
+        margin=dict(l=10, r=160, t=55, b=10),
         xaxis_title=x_choice,
         yaxis_title="Renewable share (%)",
         # legend on the right side (vertical) so it never collides with the plot or toolbar
@@ -189,6 +184,16 @@ def show_page(*, year_range=None, countries=None):
                     y=1, yanchor="top"),
     )
     country_chart(st, fig, "rq45")
+    if len(paired) >= 2 and paired.nunique().gt(1).all():
+        correlation = paired[x_choice].corr(paired["renewable_share"])
+        unit = "country-year pairs" if multi_year else "countries"
+        st.metric("Overall Pearson’s r", f"{correlation:.3f}")
+        st.caption(f"{len(paired)} {unit}")
+    else:
+        st.metric(
+            "Overall Pearson’s r", "Unavailable",
+            help="Requires at least two observations and variation in both indicators.",
+        )
     country_chart(st, combined_score_figure(filtered), "rq45-score")
 
 

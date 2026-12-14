@@ -83,18 +83,22 @@ def rq1_scatter(df: pd.DataFrame, year: int, log_x: bool = False) -> go.Figure:
                       "<br>Renewable share: %{y:.1f}%<extra></extra>",
     ))
 
+    title = {"text": "GDP per capita vs. renewable energy share"}
+    paired = d[["gdp_pps", "renewable_share"]].dropna()
+    if len(paired) >= 2 and paired.nunique().gt(1).all():
+        r = paired["gdp_pps"].corr(paired["renewable_share"])
+        title["subtitle"] = {"text": f"{year} · Pearson’s r = {r:.2f} ({len(paired)} countries)"}
     if d["gdp_pps"].nunique() >= 2:
-        r = d["gdp_pps"].corr(d["renewable_share"])
         xs, ys = _trend(d["gdp_pps"], d["renewable_share"])
         fig.add_trace(go.Scatter(
             x=xs, y=ys, mode="lines", hoverinfo="skip",
             line=dict(color=MUTED, dash="dash", width=2),
-            name=f"Trend (r = {r:.2f})",
+            name="Trend",
         ))
 
     fig.update_layout(
         # ✏️ EDIT: chart title and axis labels
-        title="GDP per capita vs. renewable energy share",
+        title=title,
         xaxis_title="GDP per capita (PPS)" + (" — log scale" if log_x else ""),
         yaxis_title="Renewable share of gross final energy consumption (%)",
         # ✏️ EDIT: look of the chart ("plotly_white", "simple_white", "plotly_dark"), height in pixels
