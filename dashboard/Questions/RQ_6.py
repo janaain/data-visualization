@@ -67,6 +67,7 @@ def build_figure(df, start, end, show_countries, highlight=None):
     counts = df.groupby("period")["country"].nunique()
     labels = {p: f"{p // 2} H{p % 2 + 1}" for p in periods}
     ticktext = [f"{labels[p]}<br>(n={counts.get(p, 0)})" for p in periods]
+    title = {"text": "Household electricity prices by renewable adoption"}
 
     # Compute the group means and renewable-share marker sizes independently.
     if not show_countries:
@@ -80,6 +81,18 @@ def build_figure(df, start, end, show_countries, highlight=None):
             .agg(price=("price", "mean"), n=("country", "nunique"))
             .join(annual_share, on=["group", "year"])
         )
+        paired_prices = (
+            agg.pivot(index="period", columns="group", values="price")
+            .reindex(columns=list(RENEWABLE_GROUPS))
+            .dropna()
+        )
+        if len(paired_prices) >= 2 and paired_prices.nunique().gt(1).all():
+            first, second = RENEWABLE_GROUPS
+            correlation = paired_prices[first].corr(paired_prices[second])
+            title["subtitle"] = {
+                "text": f"Group price correlation: Pearson’s r = {correlation:.3f} "
+                        f"({len(paired_prices)} paired semesters)"
+            }
         for g in RENEWABLE_GROUPS:
             d = agg[agg["group"] == g]
             if d.empty:
@@ -121,10 +134,10 @@ def build_figure(df, start, end, show_countries, highlight=None):
         ))
 
     fig.update_layout(
-        title="Household electricity prices by renewable adoption",
+        title=title,
         template="plotly_white",
         height=620,
-        margin=dict(l=10, r=10, t=55, b=10),
+        margin=dict(l=10, r=10, t=75 if "subtitle" in title else 55, b=10),
         xaxis=dict(
             title="Semester", tickmode="array", tickvals=periods, ticktext=ticktext,
             range=[periods[0] - 0.4, periods[-1] + 0.4],

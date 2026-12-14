@@ -15,18 +15,14 @@ import streamlit as st
 
 from dashboard.config.country_highlight import COUNTRY_COLOR, country_chart, selected_country
 from dashboard.config.dashboard_theme import BLUE, GREEN, INK, PAPER, PURPLE
-from dashboard.config.data_utils import (
-    ISO_CODES,
-    RQ8_ENERGY_FEATURES,
-    InsufficientClusterData,
-    build_rq8_clusters,
-    load_rq8_annual,
+from dashboard.config.country_profiles import (
+    DEFAULT_YEAR,
+    load_country_profiles,
+    select_country_profiles,
 )
+from dashboard.config.data_utils import ISO_CODES
 from dashboard.config.europe_map import load_boundaries, set_europe_view
 
-BASELINE_YEAR = 2016
-DEFAULT_YEAR = 2024
-SOCIAL_FEATURES = ("poverty", "satisfaction", "warmth")
 CLUSTER_COLORS = {"Cluster 1": BLUE, "Cluster 2": PURPLE, "Cluster 3": GREEN}
 FEATURE_LABELS = {
     "gdp": "GDP per capita (PPS)",
@@ -41,44 +37,34 @@ FEATURE_LABELS = {
 
 
 
-cached_annual = st.cache_data(load_rq8_annual)
+cached_profiles = st.cache_data(load_country_profiles)
 
 
 def show_page(*, year_range=None, countries=None) -> None:
-    """Fit and render clusters for the chosen country set and reference year.
-
-    The map displays geographic membership. The heatmap compares cluster
-    means in standardized units and exposes raw means on hover. The scatter
-    shows the two principal components used to assign countries to groups.
-    """
-    annual = cached_annual()
-    if countries is not None:
-        annual = annual[annual["country"].isin(countries)]
-    # Limit reference years to those with the required economic and energy observations.
-    available_years = annual.loc[
-        annual["year"].gt(BASELINE_YEAR)
-        & annual[["gdp", "renewable", *RQ8_ENERGY_FEATURES]].notna().all(axis=1),
-        "year",
-    ]
-    years = sorted(available_years.unique(), reverse=True)
-    if not years or BASELINE_YEAR not in annual.loc[annual["renewable"].notna(), "year"].values:
-        st.info("The data does not include the baseline and reference years needed for clustering.")
+    """Render the precomputed country profiles for a year and selection."""
+    results = cached_profiles()
+    years = sorted(
+        (
+            int(year) for year, result in results.items()
+            if countries is None or any(row["country"] in countries for row in result["countries"])
+        ),
+        reverse=True,
+    )
+    if year_range is not None:
+        start, end = year_range
+        years = [year for year in years if start <= year <= end]
+    if not years:
+        st.info("No country profiles match the selected years and countries.")
         return
 
     if year_range is None:
-        year = st.sidebar.selectbox("Reference year", years, index=years.index(DEFAULT_YEAR) if DEFAULT_YEAR in years else 0)
+        default_index = years.index(DEFAULT_YEAR) if DEFAULT_YEAR in years else 0
+        year = st.sidebar.selectbox("Reference year", years, index=default_index)
     else:
-        year = next((y for y in years if year_range[0] <= y <= year_range[1]), None)
-        if year is None:
-            st.info("No clustering reference year has both electricity price and renewable capacity data within the selected years.")
-            return
-    try:
-        plot_data, profiles, raw_means, variance = build_rq8_clusters(
-            annual, year, BASELINE_YEAR, SOCIAL_FEATURES, len(CLUSTER_COLORS)
-        )
-    except InsufficientClusterData as error:
-        st.info(str(error))
-        return
+        year = years[0]
+
+    plot_data, profiles, raw_means, variance = select_country_profiles(results[str(year)], countries)
+    st.caption(f"Clusters were fitted to all eligible countries in {year}. The country filter changes which countries are shown.")
     plot_data["iso3"] = plot_data["country"].map(ISO_CODES)
 
     shared = {

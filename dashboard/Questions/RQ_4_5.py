@@ -142,7 +142,6 @@ def show_page(*, year_range=None, countries=None):
     symbol_of = {y: symbols[i % len(symbols)] for i, y in enumerate(years_shown)}
 
     fig = go.Figure()
-    # Keep each group’s points and trend line under one legend entry.
     for grp in GDP_GROUPS:
         g = filtered[filtered["gdp_group"] == grp]
         if g.empty:
@@ -162,18 +161,6 @@ def show_page(*, year_range=None, countries=None):
                            "GDP per capita (PPS): %{customdata[2]:,.0f}"
                            "<extra>" + grp + "</extra>"),
         ))
-        # Fit the trend only over this group’s visible observations.
-        fit = g[[x_choice, "renewable_share"]].dropna()
-        x = fit[x_choice]
-        if x.nunique() >= 2:
-            slope, intercept = np.polyfit(x, fit["renewable_share"], 1)
-            endpoints = np.array([x.min(), x.max()])
-            fig.add_trace(go.Scatter(
-                x=endpoints, y=slope * endpoints + intercept,
-                mode="lines", name=f"{grp} trend", legendgroup=grp,
-                showlegend=False, hoverinfo="skip",
-                line=dict(color=GDP_COLORS[grp], width=2, dash="dash"),
-            ))
 
     # Marker shape = year (only needed when more than one year is selected)
     if multi_year:
@@ -183,11 +170,18 @@ def show_page(*, year_range=None, countries=None):
                 marker=dict(size=10, color=MUTED, symbol=symbol_of[y]),
             ))
 
+    title = {"text": "Renewable share and quality of life"}
+    paired = filtered.loc[filtered["gdp_group"].isin(GDP_GROUPS), [x_choice, "renewable_share"]].dropna()
+    if len(paired) >= 2 and paired.nunique().gt(1).all():
+        correlation = paired[x_choice].corr(paired["renewable_share"])
+        unit = "country-year pairs" if multi_year else "countries"
+        title["subtitle"] = {"text": f"Overall Pearson’s r = {correlation:.3f} ({len(paired)} {unit})"}
+
     # Layout is applied once, after all traces (works for one year or many)
     fig.update_layout(
-        title="Renewable share and quality of life",
+        title=title,
         height=480,
-        margin=dict(l=10, r=160, t=55, b=10),
+        margin=dict(l=10, r=160, t=75 if "subtitle" in title else 55, b=10),
         xaxis_title=x_choice,
         yaxis_title="Renewable share (%)",
         # legend on the right side (vertical) so it never collides with the plot or toolbar
