@@ -13,7 +13,8 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
-from dashboard.rq1 import load_rq1_data, HYDRO_COUNTRIES   # reuse RQ1's GDP + renewable table
+from dashboard.config.dashboard_theme import GDP_COLORS, MUTED
+from dashboard.Questions.rq1 import load_rq1_data   # reuse RQ1's GDP + renewable table
 
 # =============================================================================
 # SETTINGS
@@ -25,23 +26,23 @@ END_YEAR = 2024          # last year with all 34 countries
 
 # ✏️ EDIT: wealth groups, from lowest to highest GDP, and their colours
 GROUPS = ["Lower GDP", "Middle GDP", "Higher GDP"]
-COLOURS = {"Lower GDP": "#f47230", "Middle GDP": "#00b894", "Higher GDP": "#257de0"}
+COLOURS = GDP_COLORS
 
 
 # =============================================================================
 # 1. DATA
 # =============================================================================
 
-def load_rq2_data(start: int = START_YEAR, end: int = END_YEAR, exclude_hydro: bool = False) -> pd.DataFrame:
-    """RQ1 table, limited to the chosen years, with a wealth group for each country."""
+def load_rq2_data(start: int = START_YEAR, end: int = END_YEAR) -> pd.DataFrame:
+    """Select the period and assign countries to start-year GDP terciles.
+
+    The group assigned at the start applies throughout the period. Countries
+    without start-year GDP cannot be assigned to a tercile.
+    """
     df = load_rq1_data()
 
     # Year slicer: keep only the chosen period
     df = df[df["year"].between(start, end)]
-
-    # Hydro checkbox: drop Norway, Austria, Sweden
-    if exclude_hydro:
-        df = df[~df["country"].isin(HYDRO_COUNTRIES)]
 
     # Wealth groups: split countries into 3 equal-sized groups by GDP in the START year.
     # pd.qcut = "quantile cut". Groups stay fixed for the whole period.
@@ -52,7 +53,10 @@ def load_rq2_data(start: int = START_YEAR, end: int = END_YEAR, exclude_hydro: b
 
 
 def change_per_country(df: pd.DataFrame, start: int, end: int) -> pd.DataFrame:
-    """One row per country: renewable share at start and end, and the change in percentage points (pp)."""
+    """Compute each country's end minus start renewable share in percentage points.
+
+    The comparison requires observed renewable shares at both endpoints.
+    """
     first = df[df["year"] == start].set_index("country")
     last = df[df["year"] == end].set_index("country")
     t = pd.DataFrame({
@@ -66,8 +70,11 @@ def change_per_country(df: pd.DataFrame, start: int, end: int) -> pd.DataFrame:
 
 
 def group_averages(df: pd.DataFrame) -> pd.DataFrame:
-    """Average renewable share per wealth group per year + the gap (higher − lower)."""
-    g = df.groupby(["year", "wealth_group"])["renewable_share"].mean().unstack()[GROUPS]
+    """Average available renewable shares by year and start-year GDP tercile.
+
+    The gap is the higher-GDP average minus the lower-GDP average.
+    """
+    g = df.groupby(["year", "wealth_group"])["renewable_share"].mean().unstack().reindex(columns=GROUPS)
     g["gap"] = g["Higher GDP"] - g["Lower GDP"]               # bigger gap = poorer countries falling behind
     return g.round(1)
 
@@ -77,7 +84,7 @@ def group_averages(df: pd.DataFrame) -> pd.DataFrame:
 # =============================================================================
 
 def gap_chart(df: pd.DataFrame) -> go.Figure:
-    """CHART 1 — Is the gap closing? One line per wealth group, gap between higher and lower shaded."""
+    """Show each GDP group's average over time and shade the high–low gap."""
     g = group_averages(df)
     fig = go.Figure()
 
@@ -85,7 +92,7 @@ def gap_chart(df: pd.DataFrame) -> go.Figure:
     fig.add_trace(go.Scatter(x=g.index, y=g["Lower GDP"], mode="lines", line=dict(width=0),
                              showlegend=False, hoverinfo="skip"))
     fig.add_trace(go.Scatter(x=g.index, y=g["Higher GDP"], mode="lines", line=dict(width=0),
-                             fill="tonexty", fillcolor="rgba(37,125,224,0.12)",   # ✏️ EDIT: shading colour
+                             fill="tonexty", fillcolor="rgba(44,115,210,0.12)",   # ✏️ EDIT: shading colour
                              name="Gap (higher − lower)", hoverinfo="skip"))
 
     # One line per wealth group
@@ -95,19 +102,23 @@ def gap_chart(df: pd.DataFrame) -> go.Figure:
                                  hovertemplate=grp + "<br>%{x}: %{y:.1f}%<extra></extra>"))
 
     # Label the gap at the first and last year
-    for year in [g.index.min(), g.index.max()]:
+    for year in g["gap"].dropna().index.intersection([g.index.min(), g.index.max()]):
         fig.add_annotation(x=year, y=g.loc[year, "Higher GDP"], text=f"gap {g.loc[year, 'gap']} pp",
                            showarrow=False, yshift=18)
 
     fig.update_layout(
-        title="RQ2 · Is the gap closing? Average renewable share by wealth group",   # ✏️ EDIT: title
+        title="Renewable energy share over time by GDP group",   # ✏️ EDIT: title
         xaxis_title="Year", yaxis_title="Average renewable share (%)",
         template="plotly_white", height=450, legend=dict(orientation="h", y=-0.2))
     return fig
 
 
-def speed_scatter(df: pd.DataFrame, start: int, end: int) -> go.Figure:
-    """CHART 2 — Did richer countries move faster? x = GDP at start, y = change, one dot per country."""
+def speed_scatter(df: pd.DataFrame, start: int, end: int, *, log_x: bool = False) -> go.Figure:
+    """Plot start-year GDP against the endpoint change in renewable share.
+
+    The linear fit and Pearson correlation use raw GDP. Log mode changes
+    the horizontal display scale.
+    """
     t = change_per_country(df, start, end)
     fig = go.Figure()
 
@@ -115,20 +126,24 @@ def speed_scatter(df: pd.DataFrame, start: int, end: int) -> go.Figure:
     for grp in GROUPS:
         s = t[t["wealth_group"] == grp]
         fig.add_trace(go.Scatter(x=s["gdp_start"], y=s["change_pp"], mode="markers", name=grp,
-                                 text=s.index,                                      # country names for hover
+                                 ids=s.index, text=s.index,                                      # country names for hover
                                  marker=dict(size=11, color=COLOURS[grp]),           # ✏️ EDIT: dot size
                                  hovertemplate="<b>%{text}</b><br>GDP: %{x:,.0f} PPS"
                                                "<br>Change: %{y:+.1f} pp<extra></extra>"))
 
     # Trend line + correlation (r > 0 means richer countries moved faster)
-    r = t["gdp_start"].corr(t["change_pp"])
-    slope, intercept = np.polyfit(t["gdp_start"], t["change_pp"], 1)
-    xs = np.linspace(t["gdp_start"].min(), t["gdp_start"].max(), 50)
-    fig.add_trace(go.Scatter(x=xs, y=slope * xs + intercept, mode="lines", hoverinfo="skip",
-                             line=dict(color="grey", dash="dash"), name=f"Trend (r = {r:.2f})"))
+    if t["gdp_start"].nunique() >= 2:
+        r = t["gdp_start"].corr(t["change_pp"])
+        slope, intercept = np.polyfit(t["gdp_start"], t["change_pp"], 1)
+        xs = np.linspace(t["gdp_start"].min(), t["gdp_start"].max(), 50)
+        fig.add_trace(go.Scatter(x=xs, y=slope * xs + intercept, mode="lines", hoverinfo="skip",
+                                 line=dict(color=MUTED, dash="dash"), name=f"Trend (r = {r:.2f})"))
 
     fig.update_layout(
-        title=f"RQ2 · Did richer countries move faster? Change {start} → {end}",       # ✏️ EDIT: title
-        xaxis_title=f"GDP per capita in {start} (PPS)", yaxis_title="Change in renewable share (pp)",
+        title="GDP per capita vs. change in renewable energy share",       # ✏️ EDIT: title
+        xaxis_title=f"GDP per capita in {start} (PPS)" + (" — log scale" if log_x else ""),
+        yaxis_title="Change in renewable share (pp)",
         template="plotly_white", height=450, legend=dict(orientation="h", y=-0.2))
+    if log_x:
+        fig.update_xaxes(type="log")
     return fig

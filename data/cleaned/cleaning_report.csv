@@ -5,5 +5,6 @@ healthy_life_years.csv,cleaned,3756,3552,0
 household_electricity_prices.csv,cleaned,1212,1140,0
 inability_to_keep_home_warm.csv,cleaned,803,698,0
 life_satisfaction.csv,cleaned,502,472,0
+renewable_capacity_mw.csv,cleaned,5994,5708,0
 renewable_energy_share.csv,cleaned,1411,1372,16
 risk_of_poverty_or_social_exclusion.csv,cleaned,886,758,0

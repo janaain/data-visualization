@@ -1,10 +1,18 @@
-"""Data loading, combined-score and correlation logic for the RQ5 and RQ6 dashboards."""
+"""Build the datasets and statistics used by the quality-of-life analysis.
+
+The main quality-of-life dataset normalizes social indicators and assigns
+stable GDP groups before chart filters run. The annual electricity price
+helpers also support notebook analysis; the dashboard's semester charts use
+the shared loader in `dashboard.config.data_utils`.
+"""
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-DATA_DIR = Path(__file__).parent.parent / "data" / "cleaned"
+from dashboard.config.dashboard_theme import GDP_COLORS, GREEN, PURPLE
+
+from dashboard.config.data_utils import DATA_DIR
 
 RENEWABLE_MEASURES = [
     "Renewable energy - overall",
@@ -27,11 +35,7 @@ INDICATORS = [POVERTY, HLY, LIFE_SAT, COMBINED]
 
 # GDP groups (terciles of countries by GDP per capita in PPS) and their colours
 GDP_GROUPS = ["Lower GDP", "Middle GDP", "Higher GDP"]
-GDP_COLORS = {
-    "Lower GDP": "#FF7A1A",   # vivid orange
-    "Middle GDP": "#2EC4B6",  # teal
-    "Higher GDP": "#4361EE",  # royal blue
-}
+
 
 # ---------------------------------------------------------------------------
 # RQ6 constants
@@ -40,8 +44,8 @@ PRICE_FILE = "household_electricity_prices.csv"
 PRICE_CURRENCIES = ["Euro", "National currency", "Purchasing Power Standard"]
 RENEWABLE_GROUPS = ["Low renewable", "High renewable"]
 RENEWABLE_GROUP_COLORS = {
-    "Low renewable": "#FF7A1A",   # same orange as the other dashboards
-    "High renewable": "#4361EE",  # same royal blue
+    "Low renewable": PURPLE,
+    "High renewable": GREEN,
 }
 
 
@@ -49,13 +53,14 @@ RENEWABLE_GROUP_COLORS = {
 # RQ5
 # ===========================================================================
 def _by_sex(df: pd.DataFrame, sex: str) -> pd.DataFrame:
-    """Return one value per country-year (average of both sexes, or one sex)."""
+    """Average by country and year, filtering by sex when a single category is requested."""
     if sex != "Both":
         df = df[df["sex"] == sex]
     return df.groupby(["country", "year"], as_index=False)["value"].mean()
 
 
 def _minmax_0_100(s: pd.Series) -> pd.Series:
+    """Scale a series to 0–100 using its observed minimum and maximum."""
     return (s - s.min()) / (s.max() - s.min()) * 100
 
 
@@ -65,11 +70,12 @@ def build_dataset(
     sex: str = "Both",
     data_dir: Path = DATA_DIR,
 ) -> pd.DataFrame:
-    """One row per country-year that has all four quality-of-life datasets
-    (GDP per capita is attached when available).
+    """Join renewable share, social indicators, and optional GDP by country and year.
 
-    Columns: country, year, renewable_share (y axis), the three raw
-    indicators, the three 0-100 scores and the combined score.
+    Scale poverty risk, healthy life years, and life satisfaction across the
+    joined observations. Reverse the poverty scale so higher scores mean
+    lower poverty risk. The combined score equally weights all three.
+    GDP terciles use each country's mean GDP across the joined years.
     """
     ren = pd.read_csv(data_dir / "renewable_energy_share.csv")
     ren = ren[ren["nrg_bal"] == renewable_measure]
@@ -111,7 +117,7 @@ def build_dataset(
 
 
 def correlation(x: pd.Series, y: pd.Series):
-    """Pearson r, n, 95% CI (Fisher z) and whether the CI excludes zero."""
+    """Return sample size, Pearson r, and a Fisher z confidence interval when computable."""
     d = pd.concat([x, y], axis=1).dropna()
     n = len(d)
     if n < 4 or d.iloc[:, 0].std() == 0 or d.iloc[:, 1].std() == 0:
@@ -124,7 +130,7 @@ def correlation(x: pd.Series, y: pd.Series):
 
 
 def correlations_by_year(df: pd.DataFrame) -> pd.DataFrame:
-    """Correlation of renewable share with every indicator, for each year."""
+    """Summarize renewable-share correlations for each indicator and year."""
     rows = []
     for year, g in df.groupby("year"):
         for ind in INDICATORS:

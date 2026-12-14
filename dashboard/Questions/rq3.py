@@ -11,7 +11,9 @@ Look for "✏️ EDIT" comments: those are the lines you are most likely to chan
 import pandas as pd
 import plotly.graph_objects as go
 
-from dashboard.rq1 import DATA_DIR, load_rq1_data, HYDRO_COUNTRIES   # reuse RQ1's GDP table
+from dashboard.config.dashboard_theme import BLUE, CYAN, GREEN, MUTED, PAPER, PURPLE
+from dashboard.config.data_utils import DATA_DIR
+from dashboard.Questions.rq1 import load_rq1_data   # reuse RQ1's GDP table
 
 # =============================================================================
 # SETTINGS
@@ -27,38 +29,39 @@ GROUPS = ["Higher GDP", "Middle GDP", "Lower GDP"]
 SECTORS = {"Renewable energy - heating and cooling": "Heating & cooling",
            "Renewable energy - electricity": "Electricity",
            "Renewable energy - transport": "Transport"}
-SECTOR_COLOURS = {"Heating & cooling": "#257de0", "Electricity": "#ec4647", "Transport": "#00b894"}
+SECTOR_COLOURS = {"Heating & cooling": BLUE, "Electricity": PURPLE, "Transport": GREEN}
 
 # ✏️ EDIT: colours of the renewable sources (Geothermal + Ocean energy are tiny → merged into "Other")
-SOURCE_COLOURS = {"Hydropower": "#257de0", "Wind": "#00b894", "Solar": "#f2a600",
-                  "Bioenergy": "#008a17", "Other": "#9c9c9c"}
+SOURCE_COLOURS = {"Hydropower": BLUE, "Wind": GREEN, "Solar": PURPLE, "Bioenergy": CYAN, "Other": MUTED}
 
 
 # =============================================================================
 # 1. DATA
 # =============================================================================
 
-def wealth_groups(year: int, exclude_hydro: bool = False) -> pd.Series:
-    """country → wealth group, using GDP per capita in that year, split into 3 equal-sized groups."""
+def wealth_groups(year: int) -> pd.Series:
+    """Return GDP terciles by country for the selected year."""
     gdp = load_rq1_data()                                   # same 34 countries as RQ1/RQ2
     gdp = gdp[gdp["year"] == year].set_index("country")["gdp_pps"]
-    if exclude_hydro:
-        gdp = gdp.drop(HYDRO_COUNTRIES, errors="ignore")
     labels = GROUPS[::-1]                                   # qcut needs lowest → highest
     return pd.qcut(gdp, 3, labels=labels).astype("object")
 
 
-def load_sectors(year: int, exclude_hydro: bool = False) -> pd.DataFrame:
-    """Renewable share (%) per country per sector, for one year, with wealth group."""
+def load_sectors(year: int) -> pd.DataFrame:
+    """Load each country's renewable share by sector and attach same-year GDP terciles."""
     df = pd.read_csv(DATA_DIR / "renewable_energy_share.csv")
     df = df[(df["year"] == year) & (df["nrg_bal"].isin(SECTORS))].copy()
     df["sector"] = df["nrg_bal"].map(SECTORS)              # long name → short label
-    df["wealth_group"] = df["country"].map(wealth_groups(year, exclude_hydro))
+    df["wealth_group"] = df["country"].map(wealth_groups(year))
     return df.dropna(subset=["wealth_group"])               # keep only countries with a wealth group
 
 
-def load_sources(year: int, exclude_hydro: bool = False) -> pd.DataFrame:
-    """% of installed renewable capacity by source, one row per country, with wealth group and GDP."""
+def load_sources(year: int) -> pd.DataFrame:
+    """Compute the share of installed renewable capacity by source for each country.
+
+    Each country's denominator is its total installed renewable capacity in
+    MW. The output also includes same-year GDP tercile and GDP per capita.
+    """
     df = pd.read_csv(DATA_DIR / "renewable_capacity_mw.csv")
     df = df[df["year"] == year].copy()
     df["source"] = df["source"].replace({"Geothermal": "Other", "Ocean energy": "Other"})
@@ -67,7 +70,7 @@ def load_sources(year: int, exclude_hydro: bool = False) -> pd.DataFrame:
     mw = df.pivot_table(index="country", columns="source", values="mw", aggfunc="sum")
     share = mw.div(mw.sum(axis=1), axis=0) * 100           # MW → % of the country's total capacity
 
-    groups = wealth_groups(year, exclude_hydro)
+    groups = wealth_groups(year)
     share = share.loc[share.index.intersection(groups.index)]
     share["wealth_group"] = groups
     gdp = load_rq1_data()
@@ -79,40 +82,53 @@ def load_sources(year: int, exclude_hydro: bool = False) -> pd.DataFrame:
 # 2. CHARTS
 # =============================================================================
 
-def sector_bars(df: pd.DataFrame, year: int) -> go.Figure:
-    """CHART 1 (our sketch) — grouped bars: average renewable share per sector, per wealth group."""
-    avg = df.groupby(["wealth_group", "sector"])["value"].mean().unstack().reindex(GROUPS)
+def sector_bars(df: pd.DataFrame, year: int, country: str | None = None) -> go.Figure:
+    """Compare country-average renewable shares by sector and wealth group.
+
+    Append the highlighted country's own sector values when they exist.
+    """
+    avg = df.groupby(["wealth_group", "sector"])["value"].mean().unstack().reindex(index=GROUPS, columns=SECTOR_COLOURS)
+    if country in df["country"].values:
+        avg.loc[country] = df[df["country"] == country].groupby("sector")["value"].mean()
     fig = go.Figure()
     for sector, colour in SECTOR_COLOURS.items():           # one set of bars per sector
         fig.add_trace(go.Bar(x=avg.index, y=avg[sector], name=sector, marker_color=colour,
+                             ids=[country if name == country else "" for name in avg.index] if country in avg.index else None,
                              text=avg[sector].round(1), textposition="outside",      # value on top of each bar
                              hovertemplate=sector + "<br>%{x}: %{y:.1f}%<extra></extra>"))
     fig.update_layout(
-        title=f"RQ3 · Renewable share by sector and wealth group, {year}",           # ✏️ EDIT: title
+        title="Renewable energy use by sector and GDP group",           # ✏️ EDIT: title
         xaxis_title="Wealth group (GDP per capita)", yaxis_title="Average renewable share (%)",
         barmode="group",                                     # ✏️ EDIT: "group" = side by side, "stack" = on top
         template="plotly_white", height=450, legend=dict(orientation="h", y=-0.2))
     return fig
 
 
-def source_mix(df: pd.DataFrame, year: int, by: str = "group") -> go.Figure:
-    """CHART 2 — 100% stacked bars: which sources make up the renewable capacity?
-    by="group"   → one bar per wealth group (average of its countries)
-    by="country" → one bar per country, sorted by GDP (richest at the top)"""
+def source_mix(df: pd.DataFrame, year: int, by: str = "group", country: str | None = None) -> go.Figure:
+    """Draw stacked renewable capacity shares by wealth group or country.
+
+    Group bars average country-level shares. Country bars are sorted by GDP.
+    In group mode, a highlighted country can appear as a separate bar.
+    """
     if by == "group":
         data = df.groupby("wealth_group")[list(SOURCE_COLOURS)].mean().reindex(GROUPS[::-1])  # Higher GDP on top
+        if country in df.index:
+            data.loc[country] = df.loc[country, list(SOURCE_COLOURS)]
         height = 380
     else:
         data = df.sort_values("gdp_pps")[list(SOURCE_COLOURS)]
         height = 25 * len(data) + 150
 
+    ids = list(data.index) if by == "country" else (
+        [country if name == country else "" for name in data.index] if country in data.index else None
+    )
     fig = go.Figure()
     for source, colour in SOURCE_COLOURS.items():            # one layer per source
-        fig.add_trace(go.Bar(y=data.index, x=data[source], name=source, orientation="h",
-                             marker=dict(color=colour, line=dict(color="white", width=1)),  # thin white gaps
+        fig.add_trace(go.Bar(y=data.index, x=data[source], ids=ids, name=source, orientation="h",
+                             marker=dict(color=colour, line=dict(color=PAPER, width=1)),  # thin white gaps
                              hovertemplate="%{y}<br>" + source + ": %{x:.1f}%<extra></extra>"))
     fig.update_layout(
-        title=f"RQ3 · Installed renewable capacity by source, {year} (% of total)",  # ✏️ EDIT: title
+        title="Installed renewable power capacity by technology",  # ✏️ EDIT: title
         xaxis_title="Share of renewable capacity (%)", xaxis_range=[0, 100],
         barmode="stack", template="plotly_white", height=height,
         legend=dict(orientation="h", y=1.02, yanchor="bottom", traceorder="normal"))

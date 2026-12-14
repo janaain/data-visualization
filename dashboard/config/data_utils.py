@@ -5,9 +5,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from dashboard.config.dashboard_theme import GREEN, PURPLE
 
-DATA_DIR = Path(__file__).resolve().parents[1] / "data" / "cleaned"
 
+DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "cleaned"
+
+# Keep shared source values, group labels, and colors consistent across both electricity charts.
 PRICE_CURRENCIES = ("Euro", "National currency", "Purchasing Power Standard")
 RENEWABLE_MEASURES = (
     "Renewable energy - overall",
@@ -15,12 +18,26 @@ RENEWABLE_MEASURES = (
     "Renewable energy - heating and cooling",
     "Renewable energy - transport",
 )
+RENEWABLE_BASELINE_YEAR = 2021
 RENEWABLE_GROUPS = ("High renewable adoption", "Low renewable adoption")
 RENEWABLE_GROUP_COLORS = {
-    RENEWABLE_GROUPS[0]: "#1f77b4",
-    RENEWABLE_GROUPS[1]: "#ff7f0e",
+    RENEWABLE_GROUPS[0]: GREEN,
+    RENEWABLE_GROUPS[1]: PURPLE,
 }
 
+
+ISO_CODES = {
+    "Georgia": "GEO", "Kosovo*": "XKX", "Moldova": "MDA",
+    "Albania": "ALB", "Austria": "AUT", "Belgium": "BEL", "Bosnia and Herzegovina": "BIH",
+    "Bulgaria": "BGR", "Croatia": "HRV", "Cyprus": "CYP", "Czechia": "CZE",
+    "Denmark": "DNK", "Estonia": "EST", "Finland": "FIN", "France": "FRA",
+    "Germany": "DEU", "Greece": "GRC", "Hungary": "HUN", "Iceland": "ISL",
+    "Ireland": "IRL", "Italy": "ITA", "Latvia": "LVA", "Lithuania": "LTU",
+    "Luxembourg": "LUX", "Malta": "MLT", "Montenegro": "MNE", "Netherlands": "NLD",
+    "North Macedonia": "MKD", "Norway": "NOR", "Poland": "POL", "Portugal": "PRT",
+    "Romania": "ROU", "Serbia": "SRB", "Slovakia": "SVK", "Slovenia": "SVN",
+    "Spain": "ESP", "Sweden": "SWE", "Türkiye": "TUR",
+}
 
 def load_price_data() -> pd.DataFrame:
     """Load household electricity prices by country, currency, and semester."""
@@ -40,28 +57,16 @@ def load_renewable_shares(measure: str = RENEWABLE_MEASURES[0]) -> pd.DataFrame:
     ].rename(columns={"value": "renewable_share"})
 
 
-def build_rq6_dataset(
-    start: int,
-    end: int,
-    currency: str,
-    semester: int | None,
-    measure: str,
-    group_year: int,
-    split: str,
-    countries: list[str] | None = None,
-    complete_only: bool = False,
-    *,
-    keep_semesters: bool = False,
-) -> pd.DataFrame:
-    """Return prices joined to annual renewable shares and fixed baseline groups.
+def renewable_adoption_groups(
+    shares: pd.DataFrame, group_year: int, split: str = "median",
+) -> pd.Series:
+    """Assign renewable adoption groups using country shares in a baseline year.
 
-    Groups use the selected baseline measure across all countries. Annual
-    prices average the available semesters unless keep_semesters is enabled.
+    The median split assigns values at or above the median to the high group.
+    The quartile split keeps the outer groups together without splitting ties.
     """
     if split not in ("median", "quartile"):
         raise ValueError(f"Unknown renewable group split: {split}")
-
-    shares = load_renewable_shares(measure)
 
     baseline = shares.loc[shares["year"].eq(group_year)].set_index("country")["renewable_share"]
     high_group, low_group = RENEWABLE_GROUPS
@@ -75,6 +80,30 @@ def build_rq6_dataset(
             baseline[baseline.le(lower) & baseline.lt(upper)].map(lambda _: low_group),
             baseline[baseline.ge(upper) & baseline.gt(lower)].map(lambda _: high_group),
         ])
+    return groups.rename("group")
+
+
+def build_rq6_dataset(
+    start: int,
+    end: int,
+    currency: str,
+    semester: int | None,
+    measure: str,
+    group_year: int,
+    split: str,
+    countries: list[str] | None = None,
+    complete_only: bool = False,
+    *,
+    keep_semesters: bool = False,
+) -> pd.DataFrame:
+    """Join household prices, renewable shares, and fixed baseline adoption groups.
+
+    Average available prices by country and year unless keep_semesters is true.
+    An explicit semester limits the included price observations. The optional
+    completeness check requires an observation in every selected year.
+    """
+    shares = load_renewable_shares(measure)
+    groups = renewable_adoption_groups(shares, group_year, split)
 
     prices = load_price_data()
     price_mask = prices["currency"].eq(currency) & prices["year"].between(start, end)
@@ -93,7 +122,7 @@ def build_rq6_dataset(
         shares, on=["country", "year"],
         validate="many_to_one" if keep_semesters else "one_to_one",
     )
-    data = data.join(groups.rename("group"), on="country").dropna(
+    data = data.join(groups, on="country").dropna(
         subset=["price", "renewable_share", "group"]
     )
     if countries is not None:
@@ -106,13 +135,19 @@ def build_rq6_dataset(
 
 
 def load_price_changes() -> pd.DataFrame:
-    """Join consecutive euro price changes to overall annual renewable shares."""
+    """Join adjacent semester prices in euros and compute their percentage change.
+
+    The change uses the earlier semester as its denominator. Attach the
+    overall renewable share from the year of the later observation and assign
+    the country's fixed baseline adoption group.
+    """
     prices = load_price_data()
     prices = prices.loc[
         prices["currency"].eq("Euro"), ["country", "year", "semester", "value"]
     ].copy()
     prices["period"] = 2 * prices["year"] + prices["semester"] - 1
 
+    # Shift each observed price forward one period to align it with the next semester.
     previous = prices[["country", "period", "value"]].rename(
         columns={"value": "previous_price"}
     )
@@ -123,29 +158,52 @@ def load_price_changes() -> pd.DataFrame:
         100 * (changes["value"] - changes["previous_price"]) / changes["previous_price"]
     )
 
+    shares = load_renewable_shares()
+    groups = renewable_adoption_groups(shares, RENEWABLE_BASELINE_YEAR)
     return changes.merge(
-        load_renewable_shares().dropna(subset=["renewable_share"]),
+        shares.dropna(subset=["renewable_share"]),
         on=["country", "year"],
         validate="many_to_one",
-    )
+    ).join(groups, on="country")
 
 
 def _read_annual_indicator(filename: str, feature: str) -> pd.Series:
+    """Read an indicator and return one mean value per country and year."""
     data = pd.read_csv(DATA_DIR / f"{filename}.csv")
 
     # For sex-disaggregated indicators, use the unweighted mean of the reported values.
     return data.groupby(["country", "year"])["value"].mean().rename(feature)
 
 
+RQ8_ENERGY_FEATURES = ("electricity_price", "renewable_capacity")
+
+
 def load_rq8_annual() -> pd.DataFrame:
-    """Combine the annual indicators used for country clustering."""
+    """Assemble annual country indicators for RQ8 with an outer join.
+
+    Average available euro price semesters within each year and sum installed
+    capacity across renewable technologies in MW. Preserve missing indicators
+    for the downstream completeness and imputation checks.
+    """
     renewable = load_renewable_shares().groupby(["country", "year"])["renewable_share"]
+    # Reduce source observations to one value per country and year for the clustering panel.
+    prices = load_price_data()
+    semesters = prices.loc[prices["currency"].eq("Euro")].groupby(
+        ["country", "year", "semester"]
+    )["value"].mean()
+    annual_price = semesters.groupby(["country", "year"]).mean().rename("electricity_price")
+    capacity = pd.read_csv(DATA_DIR / "renewable_capacity_mw.csv")
+    annual_capacity = capacity.groupby(["country", "year"])["mw"].sum(
+        min_count=1
+    ).rename("renewable_capacity")
     indicators = [
         _read_annual_indicator("gdp_per_capita_pps", "gdp"),
         renewable.mean().rename("renewable"),
         _read_annual_indicator("risk_of_poverty_or_social_exclusion", "poverty"),
         _read_annual_indicator("life_satisfaction", "satisfaction"),
         _read_annual_indicator("inability_to_keep_home_warm", "warmth"),
+        annual_price,
+        annual_capacity,
     ]
     return pd.concat(indicators, axis=1).reset_index()
 
@@ -161,20 +219,27 @@ def build_rq8_clusters(
     social_features: tuple[str, ...],
     n_clusters: int,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, np.ndarray]:
-    """Fit PCA and k-means, then summarize raw and standardized cluster features."""
+    """Fit k-means on two principal components of standardized country indicators.
+
+    Return country coordinates and assignments, standardized cluster profiles,
+    raw cluster means, and the explained variance of the components.
+    Countries missing a required observation after feature preparation are excluded.
+    """
     from sklearn.cluster import KMeans
     from sklearn.decomposition import PCA
 
-    from preprocessing import prepare_features
+    from dashboard.config.preprocessing import prepare_features
 
     features, scaled, imputed = prepare_features(
-        annual, year, baseline_year, social_features=social_features
+        annual, year, baseline_year,
+        social_features=social_features, observed_features=RQ8_ENERGY_FEATURES,
     )
     if len(scaled.drop_duplicates()) < n_clusters:
         raise InsufficientClusterData(
             f"This year has too few distinct country profiles for {n_clusters} clusters."
         )
 
+    # Project standardized indicators before fitting the model in the displayed two-dimensional space.
     pca = PCA(n_components=2)
     scores = pca.fit_transform(scaled)
     countries = pd.DataFrame(scores, index=features.index, columns=["PC1", "PC2"])
@@ -186,6 +251,7 @@ def build_rq8_clusters(
     model = KMeans(n_clusters=n_clusters, n_init=10, random_state=42)
     countries["cluster"] = [f"Cluster {label + 1}" for label in model.fit_predict(scores)]
     countries["Imputed indicators"] = imputed.sum(axis=1)
+    # Keep standardized means for colors and raw means for the heatmap tooltips.
     profiles = scaled.groupby(countries["cluster"]).mean().T
     raw_means = features.groupby(countries["cluster"]).mean().T
     return countries.reset_index(), profiles, raw_means, pca.explained_variance_ratio_
