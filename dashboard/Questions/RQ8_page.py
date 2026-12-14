@@ -1,8 +1,3 @@
-"""Render the European country cluster map, profiles, and PCA scatter.
-
-The three views use the same fitted country assignments. Their map colors,
-heatmap columns, and PCA point colors all refer to those assignments.
-"""
 if not __package__:
     import sys
     from pathlib import Path
@@ -50,9 +45,11 @@ def show_page(*, year_range=None, countries=None) -> None:
         ),
         reverse=True,
     )
+
     if year_range is not None:
         start, end = year_range
         years = [year for year in years if start <= year <= end]
+
     if not years:
         st.info("No country profiles match the selected years and countries.")
         return
@@ -84,17 +81,22 @@ def show_page(*, year_range=None, countries=None) -> None:
         hover_data={"iso3": False, "Imputed indicators": True},
         **shared,
     )
+
     set_europe_view(map_fig)
     map_fig.update_layout(title="European country clusters", legend_title_text="Cluster",
                           height=510, margin=dict(l=0, r=0, t=50, b=0))
+    
     for trace in map_fig.data:
         trace.ids = trace.hovertext
+
     country_chart(st, map_fig, "rq8-map")
+
     # Build the cluster profile matrix from z-scores and attach raw means for hover labels.
     profiles = profiles.rename(index=FEATURE_LABELS)
     counts = plot_data["cluster"].value_counts()
     cluster_labels = [f"{cluster}<br>({counts[cluster]} countries)" for cluster in profiles.columns]
     color_limit = max(1.0, float(profiles.abs().max().max()))
+
     heatmap = go.Figure(go.Heatmap(
         x=cluster_labels,
         y=profiles.index,
@@ -108,6 +110,7 @@ def show_page(*, year_range=None, countries=None) -> None:
         colorbar=dict(title="Z-score", thickness=12),
         hovertemplate="%{y}<br>Z-score: %{z:+.2f}<br>Cluster average: %{customdata:,.2f}<extra></extra>",
     ))
+
     for label, scores_by_feature in zip(cluster_labels, profiles.to_numpy().T):
         for feature, score in zip(profiles.index, scores_by_feature):
             heatmap.add_annotation(
@@ -117,22 +120,26 @@ def show_page(*, year_range=None, countries=None) -> None:
                 showarrow=False,
                 font=dict(size=15, color=PAPER if abs(score) >= 0.72 * color_limit else INK),
             )
+
     heatmap.update_xaxes(side="bottom", tickangle=0)
     heatmap.update_yaxes(
         autorange="reversed",
         tickvals=profiles.index,
         ticktext=[label.replace(" or social", "<br>or social") for label in profiles.index],
     )
+
     heatmap.update_layout(title="Cluster profiles by z-score", height=440, margin=dict(l=0, r=0, t=50, b=0))
     country = selected_country()
     # Outline the profile column associated with the highlighted country.
     selected_cluster = plot_data.loc[plot_data["country"] == country, "cluster"]
+
     if not selected_cluster.empty:
         column = list(profiles.columns).index(selected_cluster.iloc[0])
         heatmap.add_shape(
             type="rect", x0=column - 0.5, x1=column + 0.5,
             y0=0, y1=1, yref="paper", line=dict(color=COUNTRY_COLOR, width=3),
         )
+
     country_chart(st, heatmap, "rq8-heatmap")
 
     # Display the same two principal components used to assign countries to clusters.
@@ -146,8 +153,10 @@ def show_page(*, year_range=None, countries=None) -> None:
         **shared,
     )
     scatter.update_traces(marker=dict(size=10))
+
     for trace in scatter.data:
         trace.ids = trace.hovertext
+
     country_chart(st, scatter, "rq8-pca")
 
 if __name__ == "__main__":

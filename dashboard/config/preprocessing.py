@@ -56,6 +56,7 @@ def impute_missing_values(
     columns = list(columns)
     history = annual.loc[annual.year.ne(reference_year), ["country", "year", *columns]].copy()
     history["distance"] = (history.year - reference_year).abs()
+
     # After sorting, each indicator takes its nearest nonmissing observation independently.
     nearest = history.sort_values(["distance", "year"]).groupby("country")[columns].first()
     result = features.copy()
@@ -95,9 +96,12 @@ def prepare_features(
         annual, reference_year, baseline_year,
         social_features=social_features, observed_features=observed_features,
     )
+
     features = original
+
     if impute:
         features = impute_missing_values(original, annual, reference_year, columns=social_features)
+        
     # Keep the feature values, scaling inputs, and imputation flags aligned on the same countries.
     complete = features.dropna()
     imputed = original.loc[complete.index].isna() & complete.notna()

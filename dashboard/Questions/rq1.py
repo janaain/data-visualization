@@ -1,9 +1,3 @@
-"""Join cleaned GDP and renewable energy data for RQ1.
-
-The scatter compares GDP per capita in purchasing power standards with the
-overall renewable share. Its optional log axis changes the display scale.
-The fitted trend and correlations use the original GDP values.
-"""
 
 import numpy as np
 import pandas as pd
@@ -74,7 +68,9 @@ def _trend(x: pd.Series, y: pd.Series):
 def rq1_scatter(df: pd.DataFrame, year: int, log_x: bool = False) -> go.Figure:
     """Compare GDP per capita with renewable share, one dot per country."""
     d = df[df["year"] == year]
+
     fig = go.Figure()
+
     fig.add_trace(go.Scatter(
         x=d["gdp_pps"], y=d["renewable_share"],
         mode="markers", name="Countries", ids=d["country"], text=d["country"],
@@ -88,6 +84,7 @@ def rq1_scatter(df: pd.DataFrame, year: int, log_x: bool = False) -> go.Figure:
     if len(paired) >= 2 and paired.nunique().gt(1).all():
         r = paired["gdp_pps"].corr(paired["renewable_share"])
         title["subtitle"] = {"text": f"{year} · Pearson’s r = {r:.2f} ({len(paired)} countries)"}
+
     if d["gdp_pps"].nunique() >= 2:
         xs, ys = _trend(d["gdp_pps"], d["renewable_share"])
         fig.add_trace(go.Scatter(
@@ -105,6 +102,7 @@ def rq1_scatter(df: pd.DataFrame, year: int, log_x: bool = False) -> go.Figure:
         template="plotly_white", height=560,
         legend=dict(orientation="h", y=-0.18),      # legend under the chart
     )
+    
     if log_x:
         fig.update_xaxes(type="log")               # log scale spreads out the crowded middle
     return fig

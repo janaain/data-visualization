@@ -1,9 +1,3 @@
-"""Render the RQ4–RQ5 scatter and combined quality-of-life score breakdown.
-
-The selected indicator determines the scatter's horizontal axis. Each GDP
-group has a linear fit over its displayed observations. The lower chart
-uses the same normalized values and chooses a country from the selection.
-"""
 if not __package__:
     import sys
     from pathlib import Path
@@ -33,6 +27,7 @@ from dashboard.Questions.rq5_data_utils import (
 @st.cache_data
 def load(renewable_measure, hly_measure, sex):
     """Cache the quality-of-life dataset for the selected measure, age definition, and sex."""
+
     return build_dataset(renewable_measure, hly_measure, sex)
 
 
@@ -43,7 +38,9 @@ def combined_score_figure(data):
     Otherwise use the first country alphabetically in the latest available year.
     Hover labels include the raw observations and the example year.
     """
+
     highlighted = data[data["country"] == selected_country()]
+
     example = (highlighted if not highlighted.empty else data).sort_values(
         ["year", "country"], ascending=[False, True],
     ).iloc[0]
@@ -55,13 +52,16 @@ def combined_score_figure(data):
         "Life satisfaction",
         "Combined score",
     ]
+
     scores = [example[key] for key in (POVERTY, HLY, LIFE_SAT, COMBINED)]
+
     descriptions = [
         f"Raw rate: {example['poverty_raw']:.1f}%. Lower rates score higher.",
         f"Raw value: {example['hly_raw']:.1f} healthy years.",
         f"Raw rating: {example['life_sat_raw']:.1f} out of 10.",
         "Arithmetic mean of the three scaled scores.",
     ]
+
     fig = go.Figure(go.Bar(
         x=scores,
         y=labels,
@@ -76,6 +76,7 @@ def combined_score_figure(data):
             "<br>%{x:.1f} / 100<br>%{customdata}<extra></extra>"
         ),
     ))
+
     fig.update_layout(
         title=dict(
             text=f"How the combined score is calculated · {example['country']}",
@@ -86,6 +87,7 @@ def combined_score_figure(data):
         height=330,
         margin=dict(l=12, r=20, t=80, b=55),
     )
+
     return fig
 
 
@@ -102,14 +104,17 @@ def show_page(*, year_range=None, countries=None):
             "Renewable share measure", RENEWABLE_MEASURES, index=0,
             format_func=lambda s: s.replace("Renewable energy - ", "").capitalize(),
         )
+
     else:
         renewable_measure = RENEWABLE_MEASURES[0]
+
     sex = st.sidebar.radio("Sex", ["Both", "Females", "Males"], horizontal=True)
 
     # Healthy life years is always measured "at birth"
     data = load(renewable_measure, HLY_MEASURES["At birth"], sex)
 
     all_years = sorted(data["year"].unique())
+
     if year_range is None:
         years = st.sidebar.multiselect("Years", all_years, default=all_years)
     else:
@@ -117,13 +122,17 @@ def show_page(*, year_range=None, countries=None):
 
     if countries is None:
         all_countries = sorted(data["country"].unique())
+
         if "countries" not in st.session_state:
             st.session_state["countries"] = all_countries
         c1, c2 = st.sidebar.columns(2)
+
         if c1.button("Select all", width="stretch"):
             st.session_state["countries"] = all_countries
+
         if c2.button("Clear", width="stretch"):
             st.session_state["countries"] = []
+
         countries = st.sidebar.multiselect("Countries", all_countries, key="countries")
 
     # Filter normalized rows without recomputing scores for the visible sample.
@@ -144,8 +153,10 @@ def show_page(*, year_range=None, countries=None):
     fig = go.Figure()
     for grp in GDP_GROUPS:
         g = filtered[filtered["gdp_group"] == grp]
+
         if g.empty:
             continue
+
         fig.add_trace(go.Scatter(
             x=g[x_choice], y=g["renewable_share"],
             mode="markers+text" if show_labels else "markers",
@@ -183,17 +194,21 @@ def show_page(*, year_range=None, countries=None):
         legend=dict(font=dict(size=11), orientation="v", x=1.01, xanchor="left",
                     y=1, yanchor="top"),
     )
+
     country_chart(st, fig, "rq45")
+
     if len(paired) >= 2 and paired.nunique().gt(1).all():
         correlation = paired[x_choice].corr(paired["renewable_share"])
         unit = "country-year pairs" if multi_year else "countries"
         st.metric("Overall Pearson’s r", f"{correlation:.3f}")
         st.caption(f"{len(paired)} {unit}")
+
     else:
         st.metric(
             "Overall Pearson’s r", "Unavailable",
             help="Requires at least two observations and variation in both indicators.",
         )
+        
     country_chart(st, combined_score_figure(filtered), "rq45-score")
 
 

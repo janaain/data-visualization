@@ -2,7 +2,7 @@
 Streamlit page for RQ2.
 
 Run alone:   .venv\\Scripts\\python -m streamlit run dashboard/Questions/rq2_page.py
-Or call show_rq2() from the team's main app.
+
 """
 
 if not __package__:
@@ -21,8 +21,8 @@ from dashboard.Questions.rq2 import (
 
 
 def show_rq2(*, side_by_side=False, year_range=None, countries=None, log_x=False):
-    # ---- FILTERS -------------------------------------------------------------
-    # Year slicer: pick the start and end year. ✏️ EDIT: range (2016, 2025) or default period
+    # ---- FILTERS ------------------------------
+    # Year slicer: pick the start and end year. range (2016, 2025) or default period
     """Render the GDP-group trends and country-level change comparison.
 
     The range defines both comparison endpoints. The country filter is
@@ -31,6 +31,7 @@ def show_rq2(*, side_by_side=False, year_range=None, countries=None, log_x=False
     if year_range is None:
         year_range = st.sidebar.slider("Comparison period", 2016, 2025, (START_YEAR, END_YEAR), key="rq2_years")
     start, end = year_range
+
     if start == end:
         st.warning("Pick at least two different years.")
         return
@@ -38,7 +39,9 @@ def show_rq2(*, side_by_side=False, year_range=None, countries=None, log_x=False
     df = load_rq2_data(start, end)
     if countries is not None:
         df = df[df["country"].isin(countries)]
+
     t = change_per_country(df, start, end)
+
     if t.empty:
         st.info("No selected countries have renewable-share data in both comparison years.")
         return
@@ -47,26 +50,32 @@ def show_rq2(*, side_by_side=False, year_range=None, countries=None, log_x=False
     gap_figure = gap_chart(df)
     change_figure = speed_scatter(df, start, end, log_x=log_x)
     country = selected_country()
+
     if country:
         series = df[df["country"] == country].sort_values("year")
+
         if not series.empty:
             gap_figure.add_trace(go.Scatter(
                 x=series["year"], y=series["renewable_share"], ids=series["country"],
                 mode="lines+markers", name=country, line=dict(color=COUNTRY_COLOR, width=3),
             ))
+
     country_chart(gap_panel, gap_figure, "rq2-gap")
     country_chart(change_panel, change_figure, "rq2-change")
 
     averages = group_averages(df).reindex([start, end])
     gap = averages["gap"].dropna()
     gap_card, *group_cards = st.columns([1.5, 1, 1, 1])
+
     gap_card.metric(
         f"High–low GDP gap · {start}–{end}",
         f"{gap.iloc[0]:.1f} → {gap.iloc[1]:.1f} pp" if len(gap) == 2 else "Unavailable",
         help="Difference in average renewable energy share between the higher- and lower-GDP groups.",
         border=True,
     )
+
     gains = t.groupby("wealth_group")["change_pp"].mean()
+    
     for card, group in zip(group_cards, reversed(GROUPS)):
         card.metric(
             group, f"{gains[group]:+.1f} pp" if group in gains else "Unavailable",

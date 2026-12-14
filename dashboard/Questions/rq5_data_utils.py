@@ -1,10 +1,4 @@
-"""Build the datasets and statistics used by the quality-of-life analysis.
 
-The main quality-of-life dataset normalizes social indicators and assigns
-stable GDP groups before chart filters run. The annual electricity price
-helpers also support notebook analysis; the dashboard's semester charts use
-the shared loader in `dashboard.config.data_utils`.
-"""
 from pathlib import Path
 
 import numpy as np
@@ -185,6 +179,7 @@ def build_rq6_dataset(
     complete_only: bool = False,
     data_dir: Path = DATA_DIR,
 ) -> pd.DataFrame:
+
     """One row per country-year with price, renewable share and a High/Low group.
 
     group_year    : year whose renewable share decides High vs Low, so a
@@ -201,6 +196,7 @@ def build_rq6_dataset(
 
     # High / Low label from the baseline year
     base = ren[ren["year"] == group_year].dropna(subset=["renewable_share"]).copy()
+
     if split == "quartile":
         lo, hi = base["renewable_share"].quantile([0.25, 0.75])
         base = base[(base["renewable_share"] <= lo) | (base["renewable_share"] >= hi)]
@@ -210,6 +206,7 @@ def build_rq6_dataset(
         med = base["renewable_share"].median()
         base["group"] = np.where(base["renewable_share"] > med,
                                  "High renewable", "Low renewable")
+
     groups = base[["country", "group"]]
 
     df = prices.merge(ren, on=["country", "year"]).merge(groups, on="country")
@@ -217,8 +214,10 @@ def build_rq6_dataset(
 
     if countries:
         df = df[df["country"].isin(countries)]
+
     if complete_only:
         n_years = end_year - start_year + 1
         keep = df.groupby("country")["year"].nunique()
         df = df[df["country"].isin(keep[keep == n_years].index)]
+
     return df.sort_values(["country", "year"]).reset_index(drop=True)

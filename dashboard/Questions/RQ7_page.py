@@ -1,9 +1,3 @@
-"""Render RQ7, the comparison of renewable share and semester price changes.
-
-The semester marks the end of a comparison with the immediately preceding
-semester. Group colors use the same fixed renewable baseline as the first
-electricity-price chart.
-"""
 if not __package__:
     import sys
     from pathlib import Path
@@ -26,6 +20,7 @@ cached_price_changes = st.cache_data(load_price_changes)
 def semester_label(period: int) -> str:
     """Convert a sortable semester number into a label such as 2022 H1."""
     year, half = divmod(period, 2)
+
     return f"{year} H{half + 1}"
 
 
@@ -36,8 +31,10 @@ def show_page(*, year_range=None, countries=None, semester=None) -> None:
     selection. Keep the 2021 adoption group consistent across comparisons.
     """
     changes = cached_price_changes()
+
     if countries is not None:
         changes = changes[changes["country"].isin(countries)]
+
     if changes.empty:
         st.info("No semesters have both price comparisons and renewable share data.")
         return
@@ -49,6 +46,7 @@ def show_page(*, year_range=None, countries=None, semester=None) -> None:
             "Price comparison year", years,
             index=years.index(DEFAULT_YEAR) if DEFAULT_YEAR in years else 0,
         )
+
         year_range = (year, year)
         semester = st.sidebar.selectbox(
             "Semester", [None, 1, 2],
@@ -58,6 +56,7 @@ def show_page(*, year_range=None, countries=None, semester=None) -> None:
     changes = changes[(changes["period"] // 2).between(*year_range)]
     if semester is not None:
         changes = changes[changes["period"] % 2 == semester - 1]
+
     if changes.empty:
         st.info("No price changes match the selected years and semester.")
         return
@@ -67,9 +66,10 @@ def show_page(*, year_range=None, countries=None, semester=None) -> None:
     selected = changes.loc[changes["period"].eq(period)].copy()
     unclassified = "No baseline renewable data"
     selected["group"] = selected["group"].fillna(unclassified)
+
     fig = px.scatter(
         selected,
-        title="Household electricity price change vs. renewable energy share",
+        title="Household electricity price change vs. renewable energy share. Use 2022 and semester H1 to check the crisis year.",
         x="renewable_share",
         y="price_change_pct",
         hover_name="country",
@@ -83,8 +83,10 @@ def show_page(*, year_range=None, countries=None, semester=None) -> None:
             "price_change_pct": "Household electricity price change (%)",
         },
     )
+
     # Expose the exact semester pair when readers hover over a point.
     comparison = f"{semester_label(period - 1)} → {semester_label(period)}"
+
     fig.update_traces(
         marker={"size": 10},
         hovertemplate=(
@@ -93,8 +95,10 @@ def show_page(*, year_range=None, countries=None, semester=None) -> None:
             "<br>Household price change: %{y:+.1f}%<extra>%{fullData.name}</extra>"
         ),
     )
+
     for trace in fig.data:
         trace.ids = trace.hovertext
+
     fig.add_hline(y=0, line_dash="dash", line_color=MUTED)
     country_chart(st, fig, "rq7")
 

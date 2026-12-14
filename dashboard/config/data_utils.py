@@ -18,6 +18,7 @@ RENEWABLE_MEASURES = (
     "Renewable energy - heating and cooling",
     "Renewable energy - transport",
 )
+
 RENEWABLE_BASELINE_YEAR = 2021
 RENEWABLE_GROUPS = ("High renewable adoption", "Low renewable adoption")
 RENEWABLE_GROUP_COLORS = {
@@ -52,6 +53,7 @@ def load_renewable_data() -> pd.DataFrame:
 def load_renewable_shares(measure: str = RENEWABLE_MEASURES[0]) -> pd.DataFrame:
     """Select annual country shares for one renewable energy measure."""
     renewable = load_renewable_data()
+
     return renewable.loc[
         renewable["nrg_bal"].eq(measure), ["country", "year", "value"]
     ].rename(columns={"value": "renewable_share"})
@@ -70,6 +72,7 @@ def renewable_adoption_groups(
 
     baseline = shares.loc[shares["year"].eq(group_year)].set_index("country")["renewable_share"]
     high_group, low_group = RENEWABLE_GROUPS
+
     if split == "median":
         groups = baseline.ge(baseline.median()).map({True: high_group, False: low_group})
     else:
@@ -80,6 +83,7 @@ def renewable_adoption_groups(
             baseline[baseline.le(lower) & baseline.lt(upper)].map(lambda _: low_group),
             baseline[baseline.ge(upper) & baseline.gt(lower)].map(lambda _: high_group),
         ])
+
     return groups.rename("group")
 
 
@@ -107,11 +111,14 @@ def build_rq6_dataset(
 
     prices = load_price_data()
     price_mask = prices["currency"].eq(currency) & prices["year"].between(start, end)
+
     if semester is not None:
         price_mask &= prices["semester"].eq(semester)
     price_keys = ["country", "year"]
+
     if keep_semesters:
         price_keys.append("semester")
+
     prices = (
         prices.loc[price_mask]
         .groupby(price_keys, as_index=False)
@@ -125,8 +132,10 @@ def build_rq6_dataset(
     data = data.join(groups, on="country").dropna(
         subset=["price", "renewable_share", "group"]
     )
+
     if countries is not None:
         data = data.loc[data["country"].isin(countries)]
+
     if complete_only:
         years_per_country = data.groupby("country")["year"].transform("nunique")
         data = data.loc[years_per_country.eq(end - start + 1)]
@@ -142,24 +151,30 @@ def load_price_changes() -> pd.DataFrame:
     the country's fixed baseline adoption group.
     """
     prices = load_price_data()
+
     prices = prices.loc[
-        prices["currency"].eq("Euro"), ["country", "year", "semester", "value"]
+        prices["currency"].eq("Euro"), ["country", "year", 
+        "semester", "value"]
     ].copy()
+
     prices["period"] = 2 * prices["year"] + prices["semester"] - 1
 
     # Shift each observed price forward one period to align it with the next semester.
     previous = prices[["country", "period", "value"]].rename(
         columns={"value": "previous_price"}
     )
+
     previous["period"] += 1
     changes = prices.merge(previous, on=["country", "period"], validate="one_to_one")
     changes = changes.loc[changes["previous_price"].gt(0) & changes["value"].notna()].copy()
+
     changes["price_change_pct"] = (
         100 * (changes["value"] - changes["previous_price"]) / changes["previous_price"]
     )
 
     shares = load_renewable_shares()
     groups = renewable_adoption_groups(shares, RENEWABLE_BASELINE_YEAR)
+
     return changes.merge(
         shares.dropna(subset=["renewable_share"]),
         on=["country", "year"],
@@ -169,6 +184,7 @@ def load_price_changes() -> pd.DataFrame:
 
 def _read_annual_indicator(filename: str, feature: str) -> pd.Series:
     """Read an indicator and return one mean value per country and year."""
+
     data = pd.read_csv(DATA_DIR / f"{filename}.csv")
 
     # For sex-disaggregated indicators, use the unweighted mean of the reported values.
@@ -188,14 +204,18 @@ def load_rq8_annual() -> pd.DataFrame:
     renewable = load_renewable_shares().groupby(["country", "year"])["renewable_share"]
     # Reduce source observations to one value per country and year for the clustering panel.
     prices = load_price_data()
+
     semesters = prices.loc[prices["currency"].eq("Euro")].groupby(
         ["country", "year", "semester"]
     )["value"].mean()
+
     annual_price = semesters.groupby(["country", "year"]).mean().rename("electricity_price")
     capacity = pd.read_csv(DATA_DIR / "renewable_capacity_mw.csv")
+
     annual_capacity = capacity.groupby(["country", "year"])["mw"].sum(
         min_count=1
     ).rename("renewable_capacity")
+
     indicators = [
         _read_annual_indicator("gdp_per_capita_pps", "gdp"),
         renewable.mean().rename("renewable"),
@@ -205,6 +225,7 @@ def load_rq8_annual() -> pd.DataFrame:
         annual_price,
         annual_capacity,
     ]
+
     return pd.concat(indicators, axis=1).reset_index()
 
 
@@ -243,6 +264,7 @@ def build_rq8_clusters(
     pca = PCA(n_components=2)
     scores = pca.fit_transform(scaled)
     countries = pd.DataFrame(scores, index=features.index, columns=["PC1", "PC2"])
+
     if len(countries.round(10).drop_duplicates()) < n_clusters:
         raise InsufficientClusterData(
             f"The two principal components contain too few distinct points for {n_clusters} clusters."
@@ -254,4 +276,5 @@ def build_rq8_clusters(
     # Keep standardized means for colors and raw means for the heatmap tooltips.
     profiles = scaled.groupby(countries["cluster"]).mean().T
     raw_means = features.groupby(countries["cluster"]).mean().T
+    
     return countries.reset_index(), profiles, raw_means, pca.explained_variance_ratio_

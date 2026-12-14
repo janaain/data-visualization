@@ -1,15 +1,3 @@
-"""
-RQ6 (Streamlit page)
-Did prices change differently between 2021 and 2025 in high- and
-low-renewable countries?
-
-Line chart: x = semester, y = household electricity price in euros,
-dot size = annual renewable share.
-
-Run from the repository root:
-    streamlit run dashboard/Questions/RQ_6.py
-"""
-
 if not __package__:
     import sys
     from pathlib import Path
