@@ -1,0 +1,12 @@
+# Theme applied to Streamlit controls and chart defaults.
+[theme]
+base = "light"
+primaryColor = "#2C73D2"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F2F6FB"
+textColor = "#20283D"
+chartCategoricalColors = ["#845EC2", "#2C73D2", "#0081CF", "#0089BA", "#008E9B", "#008F7A"]
+
+# Serve the bundled Plotly geography from the dashboard static directory.
+[server]
+enableStaticServing = true
